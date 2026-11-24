@@ -92,7 +92,7 @@ def generate_solve_stats(post_freeze: bool) -> None:
 
     freeze_duration = time_string_to_minutes(contest.get("scoreboard_freeze_duration"))
     contest_duration = time_string_to_minutes(contest.get("duration"))
-    scale = contest_duration / BINS
+    scale = contest_duration / BINS if contest_duration > 0 else 1
 
     def get_contest_data(i_endpoint: tuple[int, str]) -> None:
         i, endpoint = i_endpoint

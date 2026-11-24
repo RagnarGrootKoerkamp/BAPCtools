@@ -130,7 +130,7 @@ class ParallelQueue(AbstractQueue[T]):
             # only use available cores and reserve one
             cores = list(os.sched_getaffinity(0))  # type: ignore[attr-defined]
             if self.num_threads > len(cores) - 1:
-                self.num_threads = len(cores) - 1
+                self.num_threads = max(1, len(cores) - 1)
 
             # sort cores by id. If num_threads << len(cores) this ensures that we
             # use different physical cores instead of hyperthreads

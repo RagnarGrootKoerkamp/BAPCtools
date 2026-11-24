@@ -31,9 +31,10 @@ def download_submissions() -> None:
     submissions = {s["id"]: s for s in call_api_get_json(f"/contests/{contest_id}/submissions")}
     local_bar.done()
 
-    submission_digits = max(len(s["id"]) for s in submissions.values())
+    submission_digits = max((len(s["id"]) for s in submissions.values()), default=0)
     team_digits = max(
-        len(s["team_id"]) if s["team_id"].isdigit() else 0 for s in submissions.values()
+        (len(s["team_id"]) if s["team_id"].isdigit() else 0 for s in submissions.values()),
+        default=0,
     )
 
     local_bar.start("scoreboard")
