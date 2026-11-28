@@ -2418,7 +2418,6 @@ data/*
         return True
 
     # reorder all test cases in the given directories
-    @bar.restore
     def reorder(self) -> bool:
         if self.n_parse_error + self.n_test_case_error > 0:
             return False
@@ -2478,7 +2477,9 @@ data/*
 
         test_case_paths = {t.in_path.relative_to(data).with_suffix("") for t in test_cases}
         max_test_case_len = max([len(t.as_posix()) for t in test_case_paths])
-        for d in directory_rules:
+
+        @bar.restore
+        def reorder_dir(d: DirectoryRule) -> None:
             bar.eprint(f"\n{Fore.CYAN}Reorder{Style.RESET_ALL}: {d.path}")
 
             # directory must be numbered
@@ -2571,6 +2572,9 @@ data/*
             # move all unknown subgroups/test cases to the end (keeping their relative order)
             d.yaml["data"].clear()
             d.yaml["data"] += done + [t.yaml for t in todo] + others
+
+        for directory_rule in directory_rules:
+            reorder_dir(directory_rule)
 
         generators_yaml = self.problem.path / "generators" / "generators.yaml"
         write_yaml(self.yaml, generators_yaml)
