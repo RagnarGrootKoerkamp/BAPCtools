@@ -2457,13 +2457,7 @@ data/*
             return False
 
         test_cases = [t for t in ts_pair[0] if t.in_path in test_case_filter]
-
-        def not_accepted(s: Submission) -> bool:
-            # If a submission is permitted to get a non AC verdict on any test case
-            # it is not an accepted submission
-            return any({Verdict.ACCEPTED} != s.expectations.all_permitted(t) for t in test_cases)
-
-        submissions = [s for s in ts_pair[1] if not_accepted(s)]
+        submissions = [s for s in ts_pair[1] if not s.expectations.is_accepted()]
 
         if not test_cases:
             bar.error("No test cases found.")
@@ -2475,7 +2469,7 @@ data/*
         ok, verdict_table = Problem.run_some(test_cases, submissions)
         # ok == False only indicates that some submission did not Fail
 
-        test_case_paths = {t.in_path.relative_to(data).with_suffix("") for t in test_cases}
+        test_case_paths = {t.in_path.relative_to(data) for t in test_cases}
         max_test_case_len = max([len(t.as_posix()) for t in test_case_paths])
 
         @bar.restore
