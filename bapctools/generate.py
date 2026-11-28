@@ -2469,7 +2469,7 @@ data/*
         ok, verdict_table = Problem.run_some(test_cases, submissions)
         # ok == False only indicates that some submission did not Fail
 
-        test_case_paths = {t.in_path.relative_to(data) for t in test_cases}
+        test_case_paths = {t.in_path.relative_to(data).with_suffix("") for t in test_cases}
         max_test_case_len = max([len(t.as_posix()) for t in test_case_paths])
 
         @bar.restore
@@ -2491,8 +2491,9 @@ data/*
                     self.yaml = yaml
                     test_case_yaml = next(iter(yaml.values()))
                     assert isinstance(test_case_yaml, (str, dict, type(None)))
-                    self.short_path = test_nodes[id(test_case_yaml)]
-                    self.name = self.short_path.as_posix()
+                    path = test_nodes[id(test_case_yaml)]
+                    self.short_path = path.with_name(f"{path.name}.in")
+                    self.name = path.as_posix()
                     self.count = len(parse_count(test_case_yaml))
                     self.scores = []
                     self.result = []
