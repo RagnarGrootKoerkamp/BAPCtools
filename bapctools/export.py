@@ -144,9 +144,9 @@ def build_problem_zip(problem: Problem, output: Path) -> bool:
 
     files = [
         ("problem.yaml", True),
-        ("statement/*", True),
-        ("solution/*", False),
-        ("problem_slide/*", False),
+        ("statement/**/*", True),
+        ("solution/**/*", False),
+        ("problem_slide/**/*", False),
         ("generators/*", False),
         (f"{InputValidator.source_dir}/**/*", True),
         (f"{AnswerValidator.source_dir}/**/*", False),  # TODO required when not interactive?
