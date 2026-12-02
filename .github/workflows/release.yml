@@ -15,15 +15,14 @@ jobs:
     steps:
     - uses: actions/checkout@v7.0.1
       with:
+        # Make sure that `git describe` knows the history
+        fetch-depth: 0
         fetch-tags: true
     - name: Bump version number
       run: |
         git config --global --add safe.directory /github/workspace
         git config user.name "${GITHUB_ACTOR}"
         git config user.email "${GITHUB_ACTOR}@users.noreply.github.com"
-
-        # Make sure that `git describe` knows the history, but no data about trees/blobs is needed.
-        git fetch --prune --unshallow --filter=tree:0
 
         prev_tag="$(git describe --abbrev=0 --tags)"
         if ! [[ $prev_tag =~ ^([0-9]{4})\.([0-9]{1,2})\.([0-9]+)$ ]]; then
