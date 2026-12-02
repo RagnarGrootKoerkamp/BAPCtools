@@ -959,7 +959,11 @@ class TestCaseRule(Rule):
         def _files_equal(a: Path, b: Path) -> bool:
             if a.is_file() != b.is_file():
                 return False
-            return a.is_file() and b.is_file() and a.read_bytes() == b.read_bytes()
+            if a.exists() and not a.is_file():
+                return False
+            if b.exists() and not b.is_file():
+                return False
+            return not a.exists() or a.read_bytes() == b.read_bytes()
 
         def _check_deterministic(tmp: Path) -> None:
             assert self.generator is not None
