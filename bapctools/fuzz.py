@@ -64,7 +64,7 @@ class GeneratorTask:
         local_bar.done(force_log=True)
 
         local_bar.start(f"{self.i}: generate")
-        result = self.generator.run(cwd, infile.stem, self.seed)
+        result = self.generator.run(cwd, self.seed)
         self.fuzz.queue.ensure_alive()
         if not result.status:
             local_bar.done()

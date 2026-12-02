@@ -482,15 +482,15 @@ class Generator(Program):
         )
 
     # Run the generator in the given working directory.
-    # May write files in |cwd| and stdout is piped to {name}.in if it's not written already.
+    # May write files in |cwd| and stdout is piped to testcase_.in if it's not written already.
     # Returns ExecResult. Success when result.status == ExecStatus.ACCEPTED.
-    def run(self, cwd: Path, name: str, args: Optional[Sequence[str | Path]] = None) -> ExecResult:
+    def run(self, cwd: Path, args: Optional[Sequence[str | Path]] = None) -> ExecResult:
         assert self.run_command is not None
         if args is None:
             args = []
 
-        in_path = cwd / f"{name}.in"
-        stdout_path = cwd / f"{name}.in_"
+        in_path = cwd / "testcase.in"
+        stdout_path = cwd / "testcase_.in"
 
         # Clean the directory, but not the meta_.yaml file.
         for f in cwd.iterdir():
@@ -499,11 +499,7 @@ class Generator(Program):
             remove_path(f)
 
         with stdout_path.open("w") as stdout_file:
-            result = self._exec_command(
-                [*self.run_command, *args],
-                stdout=stdout_file,
-                cwd=cwd,
-            )
+            result = self._exec_command([*self.run_command, *args], stdout=stdout_file, cwd=cwd)
 
         if result.status == ExecStatus.TIMEOUT:
             # Timeout -> stop retrying and fail.
@@ -516,13 +512,12 @@ class Generator(Program):
 
         if stdout_path.read_text():
             if in_path.is_file():
-                bar.warn(f"Generator wrote to both {name}.in and stdout. Ignoring stdout.")
+                bar.warn("Generator wrote to both testcase.in and stdout. Ignoring stdout.")
             else:
                 stdout_path.rename(in_path)
-        else:
-            if not in_path.is_file():
-                bar.log(f"Did not write {name}.in and stdout is empty!", color=Fore.RED)
-                result.status = ExecStatus.REJECTED
-                return result
+        elif not in_path.is_file():
+            bar.log("Did not write testcase.in and stdout is empty!", color=Fore.RED)
+            result.status = ExecStatus.REJECTED
+            return result
 
         return result

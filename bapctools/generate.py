@@ -270,11 +270,11 @@ class GeneratorInvocation(Invocation):
         super().__init__(problem, string, allow_absolute=False)
 
     # Try running the generator |retries| times, incrementing seed by 1 each time.
-    def run(self, cwd: Path, name: str, seed: int, retries: int = 1) -> ExecResult:
+    def run(self, cwd: Path, seed: int, retries: int = 1) -> ExecResult:
         assert isinstance(self.program, Generator), "Generator program must be built!"
 
         for retry in range(retries):
-            result = self.program.run(cwd, name, args=self._sub_args(seed=(seed + retry) % 2**31))
+            result = self.program.run(cwd, args=self._sub_args(seed=(seed + retry) % 2**31))
             if result.status:
                 break
             if result.status == ExecStatus.TIMEOUT:
@@ -502,6 +502,10 @@ class TestCaseRule(Rule):
     ) -> None:
         assert is_test_case(raw_yaml)
 
+        if name.endswith(".in"):
+            name = name[:-3]
+            bar.error("Test case names should not end with '.in'")
+
         # if False rule will be skipped during generation
         self.ok = True
 
@@ -550,10 +554,6 @@ class TestCaseRule(Rule):
         self.generate_success = False
 
         self.process = generator_config.process_test_case(parent.path / name)
-
-        if name.endswith(".in"):
-            name = name[:-3]
-            bar.error("Test case names should not end with '.in'")
 
         try:
             super().__init__(problem, key, name, raw_yaml, parser, parent)
@@ -956,14 +956,24 @@ class TestCaseRule(Rule):
         ansfile = cwd / "testcase.ans"
         meta_yaml = TestCaseRule.MetaYaml(problem, self)
 
-        def _check_deterministic(tmp: Path, tmp_infile: Path) -> None:
+        def _files_equal(a: Path, b: Path) -> bool:
+            if a.is_file() != b.is_file():
+                return False
+            return a.is_file() and b.is_file() and a.read_bytes() == b.read_bytes()
+
+        def _check_deterministic(tmp: Path) -> None:
             assert self.generator is not None
-            result = self.generator.run(tmp, tmp_infile.stem, self.seed, self.config.retries)
+
+            remove_path(tmp)
+            tmp.mkdir(parents=True, exist_ok=True)
+            tmp_infile = tmp / "testcase.in"
+            tmp_ansfile = tmp / "testcase.ans"
+            result = self.generator.run(tmp, self.seed, self.config.retries)
             if not result.status:
                 return
 
             # Now check that the source and target are equal.
-            if infile.read_bytes() == tmp_infile.read_bytes():
+            if _files_equal(infile, tmp_infile) and _files_equal(ansfile, tmp_ansfile):
                 if config.args.check_deterministic:
                     local_bar.part_done(True, "Generator is deterministic.")
             else:
@@ -977,13 +987,18 @@ class TestCaseRule(Rule):
                 depends_on_seed = False
                 assert config.SEED_DEPENDENCY_RETRIES > 0
                 for run in range(config.SEED_DEPENDENCY_RETRIES):
+                    remove_path(tmp)
+                    tmp.mkdir(parents=True, exist_ok=True)
                     new_seed = (self.seed + 1 + run) % (2**31)
-                    result = self.generator.run(tmp, tmp_infile.stem, new_seed, self.config.retries)
+                    result = self.generator.run(tmp, new_seed, self.config.retries)
                     if not result.status:
                         return
 
                     # Now check that the source and target are different.
-                    if infile.read_bytes() != tmp_infile.read_bytes():
+                    if not _files_equal(infile, tmp_infile):
+                        depends_on_seed = True
+                        break
+                    if not _files_equal(ansfile, tmp_ansfile):
                         depends_on_seed = True
                         break
 
@@ -1011,10 +1026,9 @@ class TestCaseRule(Rule):
             # Check that the generator is deterministic.
             # TODO: Can we find a way to easily compare cpython vs pypy? These
             # use different but fixed implementations to hash tuples of ints.
+            # TODO: use a different tmp folder and check all testcase.<ext> files?
             tmp = cwd / "tmp"
-            tmp.mkdir(parents=True, exist_ok=True)
-            tmp_infile = tmp / "testcase.in"
-            _check_deterministic(tmp, tmp_infile)
+            _check_deterministic(tmp)
             # clean up
             remove_path(tmp)
 
@@ -1056,7 +1070,7 @@ class TestCaseRule(Rule):
 
                 # Step 1: run `generate:` if present.
                 if self.generator:
-                    result = self.generator.run(cwd, infile.stem, self.seed, self.config.retries)
+                    result = self.generator.run(cwd, self.seed, self.config.retries)
                     if result.err is not None:
                         local_bar.verbose("generator:", result.err)
                     if not result.status:
@@ -1949,7 +1963,10 @@ class GeneratorConfig:
                     parser.check_unknown_keys()
 
                 if t.path in self.known_cases:
-                    # TODO: how can this happen?
+                    # multiple yaml entries can result in the same path:
+                    # - an included name and a test case
+                    # - "<name>-<count>" and a test case whose name ends with "-<digits>"
+                    # - the illegal "<name>.in" and "<name>"
                     local_bar.error("was already parsed. SKIPPED.")
                 else:
                     add_known(parser, t)
@@ -2444,19 +2461,20 @@ data/*
             else:
                 directory_rules.add(self.known_directories[path])
 
-        data = self.problem.path / "data"
-
-        test_case_filter = set()
+        short_paths = set()
         for d in directory_rules:
             for c in d.data:
-                if isinstance(c, TestCaseRule):
-                    test_case_filter.add(data / c.path.parent / f"{c.name}.in")
+                if not isinstance(c, TestCaseRule):
+                    continue
+                short_path = c.path.with_name(f"{c.name}.in")
+                assert short_path not in short_paths
+                short_paths.add(short_path)
 
         ts_pair = self.problem.prepare_run()
         if not ts_pair:
             return False
 
-        test_cases = [t for t in ts_pair[0] if t.in_path in test_case_filter]
+        test_cases = [t for t in ts_pair[0] if t.short_path in short_paths]
         submissions = [s for s in ts_pair[1] if not s.expectations.is_accepted()]
 
         if not test_cases:
@@ -2469,7 +2487,7 @@ data/*
         ok, verdict_table = Problem.run_some(test_cases, submissions)
         # ok == False only indicates that some submission did not Fail
 
-        test_case_paths = {t.in_path.relative_to(data).with_suffix("") for t in test_cases}
+        test_case_paths = {t.short_path.with_suffix("") for t in test_cases}
         max_test_case_len = max([len(t.as_posix()) for t in test_case_paths])
 
         @bar.restore
