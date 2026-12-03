@@ -183,6 +183,23 @@ def is_local_symlink(file: Path) -> bool:
     return True
 
 
+def _testcase_hash(cwd: Path) -> str:
+    generated = {}
+    for ext in (".in", ".ans"):
+        file = cwd / f"testcase{ext}"
+        if not file.is_file():
+            continue
+        generated[ext] = hash_file_content(file)
+
+    assert OutputValidator.args_key not in generated
+    yaml = read_yaml(cwd / "testcase.yaml", suppress_errors=True)
+    if isinstance(yaml, dict) and OutputValidator.args_key in yaml:
+        args = yaml[OutputValidator.args_key]
+        if isinstance(str, args):
+            generated[OutputValidator.args_key] = args
+    return combine_hashes_dict(generated)
+
+
 # An Invocation is a program with command line arguments to execute.
 # The following classes inherit from Invocation:
 # - GeneratorInvocation
@@ -552,6 +569,7 @@ class TestCaseRule(Rule):
 
         # set during generate
         self.generate_success = False
+        self.generated_hash: Optional[str] = None
 
         self.process = generator_config.process_test_case(parent.path / name)
 
@@ -956,28 +974,17 @@ class TestCaseRule(Rule):
         ansfile = cwd / "testcase.ans"
         meta_yaml = TestCaseRule.MetaYaml(problem, self)
 
-        def _files_equal(a: Path, b: Path) -> bool:
-            if a.is_file() != b.is_file():
-                return False
-            if a.exists() and not a.is_file():
-                return False
-            if b.exists() and not b.is_file():
-                return False
-            return not a.exists() or a.read_bytes() == b.read_bytes()
-
         def _check_deterministic(tmp: Path) -> None:
             assert self.generator is not None
 
             remove_path(tmp)
             tmp.mkdir(parents=True, exist_ok=True)
-            tmp_infile = tmp / "testcase.in"
-            tmp_ansfile = tmp / "testcase.ans"
             result = self.generator.run(tmp, self.seed, self.config.retries)
             if not result.status:
                 return
 
             # Now check that the source and target are equal.
-            if _files_equal(infile, tmp_infile) and _files_equal(ansfile, tmp_ansfile):
+            if _testcase_hash(tmp) == self.generated_hash:
                 if config.args.check_deterministic:
                     local_bar.part_done(True, "Generator is deterministic.")
             else:
@@ -999,10 +1006,7 @@ class TestCaseRule(Rule):
                         return
 
                     # Now check that the source and target are different.
-                    if not _files_equal(infile, tmp_infile):
-                        depends_on_seed = True
-                        break
-                    if not _files_equal(ansfile, tmp_ansfile):
+                    if _testcase_hash(tmp) != self.generated_hash:
                         depends_on_seed = True
                         break
 
@@ -1079,6 +1083,7 @@ class TestCaseRule(Rule):
                         local_bar.verbose("generator:", result.err)
                     if not result.status:
                         return False
+                    self.generated_hash = _testcase_hash(cwd)
 
                 # Step 2: Copy `copy:` files for all known extensions.
                 if self.copy:
